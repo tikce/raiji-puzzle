@@ -1,18 +1,11 @@
 package com.raiji.puzzle;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.Rect;
-import android.graphics.RectF;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -28,205 +21,321 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.util.Random;
 
 public class MainActivity extends Activity {
-    static final int FOND1 = Color.parseColor("#071428");
-    static final int FOND2 = Color.parseColor("#0D2A54");
-    static final int BORD = Color.parseColor("#1F4580");
-    static final int VERT = Color.parseColor("#22D3A6");
-    static final int BLEU = Color.parseColor("#18B6E0");
-    static final int GRIS = Color.parseColor("#9FB3CC");
-
     SharedPreferences sp;
     Bitmap image;
-    int n = 3;
-    int[] tuiles;
-    int coupsN = 0;
-    boolean enCours = false, gagne = false, apercu = false;
+    int n = 4;
+    boolean enJeu = false, chrono = false;
     long debut;
+    ScrollView accueil, jeu;
     PuzzleView vue;
-    TextView tvCoups, tvTemps, tvRecord, tvMessage;
-    Button btnTaille;
+    TextView tvCoups, tvTemps, tvRecord, tvMessage, tvNiveau, tvScore;
+    TextView[] puces = new TextView[3];
     Handler h = new Handler(Looper.getMainLooper());
-    Random rnd = new Random();
 
     Runnable tick = new Runnable() {
         public void run() {
-            if (enCours) {
+            if (chrono) {
                 tvTemps.setText(fmt((SystemClock.elapsedRealtime() - debut) / 1000));
                 h.postDelayed(this, 500);
             }
         }
     };
 
-    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-
     String fmt(long s) { return String.format("%02d:%02d", s / 60, s % 60); }
 
-    GradientDrawable fond(int c1, int c2, int rayon) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
-        g.setCornerRadius(dp(rayon));
-        g.setStroke(dp(1), BORD);
-        return g;
+    ScrollView fondEcran() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{Ui.FOND1, Ui.FOND2}));
+        sv.setFillViewport(true);
+        return sv;
     }
 
-    TextView texte(String s, int taille, int couleur, boolean gras) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(taille);
-        t.setTextColor(couleur);
-        if (gras) t.setTypeface(null, Typeface.BOLD);
+    LinearLayout colonne() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(Ui.dp(20), Ui.dp(28), Ui.dp(20), Ui.dp(24));
+        return l;
+    }
+
+    LinearLayout carteVue() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.carte(Ui.CARTE1, Ui.CARTE2, 22));
+        c.setPadding(Ui.dp(16), Ui.dp(16), Ui.dp(16), Ui.dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(16);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    TextView puce(String s) {
+        TextView t = Ui.texte(s, 15, Ui.BLANC, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(6), Ui.dp(14), Ui.dp(6), Ui.dp(14));
+        Ui.effet(t);
         return t;
     }
 
-    void effet(View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View view, MotionEvent e) {
-                int a = e.getAction();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start();
-                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                }
-                return false;
-            }
-        });
-    }
-
-    Button bouton(String s, boolean plein) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(15);
-        b.setTypeface(null, Typeface.BOLD);
-        GradientDrawable g;
-        if (plein) {
-            g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{VERT, BLEU});
-            b.setTextColor(FOND1);
-        } else {
-            g = new GradientDrawable();
-            g.setColor(Color.TRANSPARENT);
-            g.setStroke(dp(2), VERT);
-            b.setTextColor(VERT);
+    void majPuces() {
+        for (int i = 0; i < 3; i++) {
+            boolean sel = (i + 3 == n);
+            puces[i].setBackground(sel ? Ui.fondOr(14) : Ui.contour(14));
+            puces[i].setTextColor(sel ? Ui.FOND1 : Ui.OR);
         }
-        g.setCornerRadius(dp(14));
-        b.setBackground(g);
-        effet(b);
-        return b;
     }
 
-    LinearLayout ligne(View a, View b) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(12);
-        l.setLayoutParams(lp);
-        LinearLayout.LayoutParams x = new LinearLayout.LayoutParams(0, dp(50), 1f);
-        x.rightMargin = dp(6);
-        LinearLayout.LayoutParams y = new LinearLayout.LayoutParams(0, dp(50), 1f);
-        y.leftMargin = dp(6);
-        l.addView(a, x);
-        l.addView(b, y);
-        return l;
+    void majScore() {
+        int b = sp.getInt("best" + n, 0);
+        tvScore.setText(b == 0 ? "Pas encore de record en " + n + "×" + n
+                : "Ton record en " + n + "×" + n + " : " + b + " coups");
     }
 
     LinearLayout stat(String label, TextView valeur) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setGravity(Gravity.CENTER);
-        c.setBackground(fond(Color.parseColor("#17407A"), Color.parseColor("#0F2748"), 16));
-        c.setPadding(dp(8), dp(12), dp(8), dp(12));
-        c.addView(texte(label, 11, GRIS, true));
+        c.setBackground(Ui.carte(Ui.CARTE1, Ui.CARTE2, 16));
+        c.setPadding(Ui.dp(8), Ui.dp(12), Ui.dp(8), Ui.dp(12));
+        c.addView(Ui.texte(label, 11, Ui.GRIS, true));
         valeur.setGravity(Gravity.CENTER);
         c.addView(valeur);
         return c;
     }
 
-    boolean resolu() {
-        for (int i = 0; i < n * n - 1; i++) if (tuiles[i] != i + 1) return false;
-        return tuiles[n * n - 1] == 0;
+    ScrollView construireAccueil() {
+        ScrollView sv = fondEcran();
+        LinearLayout r = colonne();
+        r.setGravity(Gravity.CENTER_HORIZONTAL);
+        sv.addView(r);
+
+        final ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        r.addView(logo, new LinearLayout.LayoutParams(Ui.dp(240), Ui.dp(240)));
+        ValueAnimator pulse = ValueAnimator.ofFloat(1f, 1.05f);
+        pulse.setDuration(1400);
+        pulse.setRepeatMode(ValueAnimator.REVERSE);
+        pulse.setRepeatCount(ValueAnimator.INFINITE);
+        pulse.addUpdateListener(va -> {
+            float f = (Float) va.getAnimatedValue();
+            logo.setScaleX(f);
+            logo.setScaleY(f);
+        });
+        pulse.start();
+
+        TextView tag = Ui.texte("Reconstitue l'image, bats ton record", 15, Ui.GRIS, false);
+        tag.setGravity(Gravity.CENTER);
+        tag.setPadding(0, Ui.dp(8), 0, 0);
+        r.addView(tag);
+
+        LinearLayout c = carteVue();
+        c.addView(Ui.texte("DIFFICULTÉ", 12, Ui.GRIS, true));
+        LinearLayout rangee = new LinearLayout(this);
+        rangee.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams lr = new LinearLayout.LayoutParams(-1, -2);
+        lr.topMargin = Ui.dp(10);
+        rangee.setLayoutParams(lr);
+        String[] noms = {"3×3\nFacile", "4×4\nMoyen", "5×5\nExpert"};
+        for (int i = 0; i < 3; i++) {
+            final int k = i + 3;
+            puces[i] = puce(noms[i]);
+            puces[i].setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    n = k;
+                    sp.edit().putInt("n", n).apply();
+                    majPuces();
+                    majScore();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.leftMargin = Ui.dp(4);
+            lp.rightMargin = Ui.dp(4);
+            rangee.addView(puces[i], lp);
+        }
+        c.addView(rangee);
+        tvScore = Ui.texte("", 14, Ui.GRIS, false);
+        tvScore.setGravity(Gravity.CENTER);
+        tvScore.setPadding(0, Ui.dp(12), 0, 0);
+        c.addView(tvScore);
+        r.addView(c);
+
+        Button bJouer = Ui.bouton("Jouer", true);
+        Button bImage = Ui.bouton("Choisir mon image", false);
+        LinearLayout.LayoutParams lj = new LinearLayout.LayoutParams(-1, Ui.dp(58));
+        lj.topMargin = Ui.dp(20);
+        r.addView(bJouer, lj);
+        LinearLayout.LayoutParams li = new LinearLayout.LayoutParams(-1, Ui.dp(52));
+        li.topMargin = Ui.dp(12);
+        r.addView(bImage, li);
+
+        TextView pied = Ui.texte("Raiji Puzzle · v2.0 · par Raiji", 12, Ui.GRIS, false);
+        pied.setGravity(Gravity.CENTER);
+        pied.setPadding(0, Ui.dp(24), 0, 0);
+        r.addView(pied);
+
+        bJouer.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { montrerJeu(); }
+        });
+        bImage.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { choisirImage(); }
+        });
+        return sv;
     }
 
-    void majRecord() {
-        int b = sp.getInt("best" + n, 0);
-        tvRecord.setText(b == 0 ? "—" : String.valueOf(b));
+    ScrollView construireJeu() {
+        ScrollView sv = fondEcran();
+        LinearLayout r = colonne();
+        sv.addView(r);
+
+        LinearLayout haut = new LinearLayout(this);
+        haut.setOrientation(LinearLayout.HORIZONTAL);
+        haut.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        haut.addView(logo, new LinearLayout.LayoutParams(Ui.dp(52), Ui.dp(52)));
+        LinearLayout titres = new LinearLayout(this);
+        titres.setOrientation(LinearLayout.VERTICAL);
+        titres.setPadding(Ui.dp(14), 0, 0, 0);
+        TextView nomApp = Ui.texte("RAIJI PUZZLE", 20, Ui.BLANC, true);
+        nomApp.setLetterSpacing(0.08f);
+        titres.addView(nomApp);
+        tvNiveau = Ui.texte("", 14, Ui.OR, true);
+        titres.addView(tvNiveau);
+        haut.addView(titres);
+        r.addView(haut);
+
+        tvCoups = Ui.texte("0", 20, Ui.BLANC, true);
+        tvTemps = Ui.texte("00:00", 20, Ui.BLANC, true);
+        tvRecord = Ui.texte("—", 20, Ui.OR, true);
+        LinearLayout stats = new LinearLayout(this);
+        stats.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-1, -2);
+        ls.topMargin = Ui.dp(18);
+        stats.setLayoutParams(ls);
+        String[] noms = {"COUPS", "TEMPS", "RECORD"};
+        TextView[] vals = {tvCoups, tvTemps, tvRecord};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            lp.leftMargin = Ui.dp(4);
+            lp.rightMargin = Ui.dp(4);
+            stats.addView(stat(noms[i], vals[i]), lp);
+        }
+        r.addView(stats);
+
+        LinearLayout carte = carteVue();
+        carte.setPadding(Ui.dp(12), Ui.dp(12), Ui.dp(12), Ui.dp(12));
+        vue = new PuzzleView(this);
+        int s = getResources().getDisplayMetrics().widthPixels - Ui.dp(40) - Ui.dp(24);
+        carte.addView(vue, new LinearLayout.LayoutParams(s, s));
+        r.addView(carte);
+
+        tvMessage = Ui.texte("", 15, Ui.BLANC, true);
+        tvMessage.setGravity(Gravity.CENTER);
+        tvMessage.setPadding(0, Ui.dp(14), 0, 0);
+        r.addView(tvMessage);
+
+        Button bRejouer = Ui.bouton("Rejouer", true);
+        final Button bApercu = Ui.bouton("Aperçu", false);
+        r.addView(Ui.ligne(bRejouer, bApercu));
+        Button bImage = Ui.bouton("Mon image", false);
+        Button bMenu = Ui.bouton("Menu", false);
+        r.addView(Ui.ligne(bImage, bMenu));
+
+        vue.setEcouteur(new PuzzleView.Ecouteur() {
+            public void coup(int total) {
+                tvCoups.setText(String.valueOf(total));
+                if (!chrono) {
+                    chrono = true;
+                    debut = SystemClock.elapsedRealtime();
+                    h.post(tick);
+                }
+            }
+
+            public void victoire(int total) {
+                chrono = false;
+                h.removeCallbacks(tick);
+                long sec = (SystemClock.elapsedRealtime() - debut) / 1000;
+                tvTemps.setText(fmt(sec));
+                String msg = "Bravo ! " + total + " coups en " + fmt(sec) + ".";
+                int best = sp.getInt("best" + n, 0);
+                if (best == 0 || total < best) {
+                    sp.edit().putInt("best" + n, total).apply();
+                    tvRecord.setText(String.valueOf(total));
+                    msg += "\nNouveau record !";
+                }
+                tvMessage.setText(msg);
+            }
+        });
+
+        bRejouer.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { nouvellePartie(); }
+        });
+        bImage.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { choisirImage(); }
+        });
+        bMenu.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { montrerAccueil(); }
+        });
+        bApercu.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                int a = e.getAction();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    vue.apercu(true);
+                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start();
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    vue.apercu(false);
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                }
+                return true;
+            }
+        });
+        return sv;
     }
 
     void nouvellePartie() {
-        tuiles = new int[n * n];
-        for (int i = 0; i < n * n - 1; i++) tuiles[i] = i + 1;
-        tuiles[n * n - 1] = 0;
-        int blanc = n * n - 1, prec = -1;
-        do {
-            for (int k = 0; k < n * 60; k++) {
-                int r = blanc / n, c = blanc % n;
-                int[] v = new int[4];
-                int nb = 0;
-                if (r > 0) v[nb++] = blanc - n;
-                if (r < n - 1) v[nb++] = blanc + n;
-                if (c > 0) v[nb++] = blanc - 1;
-                if (c < n - 1) v[nb++] = blanc + 1;
-                int choix;
-                do { choix = v[rnd.nextInt(nb)]; } while (choix == prec && nb > 1);
-                tuiles[blanc] = tuiles[choix];
-                tuiles[choix] = 0;
-                prec = blanc;
-                blanc = choix;
-            }
-        } while (resolu());
-        coupsN = 0;
-        enCours = false;
-        gagne = false;
+        chrono = false;
         h.removeCallbacks(tick);
         tvCoups.setText("0");
         tvTemps.setText("00:00");
+        tvNiveau.setText("Grille " + n + "×" + n);
         tvMessage.setText("Fais glisser les pièces pour reconstituer l'image.");
-        majRecord();
-        vue.invalidate();
+        int b = sp.getInt("best" + n, 0);
+        tvRecord.setText(b == 0 ? "—" : String.valueOf(b));
+        vue.demarrer(image, n);
     }
 
-    void jouer(int r, int c) {
-        if (gagne) return;
-        int b = 0;
-        for (int i = 0; i < n * n; i++) if (tuiles[i] == 0) b = i;
-        int br = b / n, bc = b % n;
-        if (r == br && c != bc) {
-            int step = c > bc ? 1 : -1;
-            for (int col = bc; col != c; col += step) tuiles[r * n + col] = tuiles[r * n + col + step];
-            tuiles[r * n + c] = 0;
-        } else if (c == bc && r != br) {
-            int step = r > br ? 1 : -1;
-            for (int row = br; row != r; row += step) tuiles[row * n + c] = tuiles[(row + step) * n + c];
-            tuiles[r * n + c] = 0;
-        } else {
-            return;
-        }
-        coupsN++;
-        tvCoups.setText(String.valueOf(coupsN));
-        if (!enCours) {
-            enCours = true;
-            debut = SystemClock.elapsedRealtime();
-            h.post(tick);
-        }
-        if (resolu()) {
-            gagne = true;
-            enCours = false;
-            h.removeCallbacks(tick);
-            long s = (SystemClock.elapsedRealtime() - debut) / 1000;
-            tvTemps.setText(fmt(s));
-            String msg = "Bravo ! " + coupsN + " coups en " + fmt(s) + ".";
-            int best = sp.getInt("best" + n, 0);
-            if (best == 0 || coupsN < best) {
-                sp.edit().putInt("best" + n, coupsN).apply();
-                msg += "\nNouveau record !";
-                majRecord();
-            }
-            tvMessage.setText(msg);
-        }
-        vue.invalidate();
+    void montrerJeu() {
+        enJeu = true;
+        setContentView(jeu);
+        nouvellePartie();
     }
+
+    void montrerAccueil() {
+        enJeu = false;
+        chrono = false;
+        h.removeCallbacks(tick);
+        setContentView(accueil);
+        majPuces();
+        majScore();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (enJeu) montrerAccueil();
+        else super.onBackPressed();
+    }
+
+    void choisirImage() {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType("image/*");
+        startActivityForResult(Intent.createChooser(i, "Choisir une image"), 1);
+    }
+
+    File fichierImage() { return new File(getFilesDir(), "image.jpg"); }
 
     void chargerImage(Uri uri) {
         try {
@@ -246,7 +355,11 @@ public class MainActivity extends Activity {
             int side = Math.min(b.getWidth(), b.getHeight());
             Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - side) / 2, (b.getHeight() - side) / 2, side, side);
             image = Bitmap.createScaledBitmap(sq, 1024, 1024, true);
-            nouvellePartie();
+            FileOutputStream f = new FileOutputStream(fichierImage());
+            image.compress(Bitmap.CompressFormat.JPEG, 90, f);
+            f.close();
+            Toast.makeText(this, "Image enregistrée", Toast.LENGTH_SHORT).show();
+            if (enJeu) nouvellePartie();
         } catch (Exception e) {
             Toast.makeText(this, "Impossible de charger cette image", Toast.LENGTH_LONG).show();
         }
@@ -260,180 +373,23 @@ public class MainActivity extends Activity {
         }
     }
 
-    class PuzzleView extends View {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        Paint pVide = new Paint(Paint.ANTI_ALIAS_FLAG);
-        Rect src = new Rect();
-        RectF dst = new RectF();
-        Path clip = new Path();
-
-        PuzzleView(Context ctx) {
-            super(ctx);
-            pVide.setColor(Color.parseColor("#0A1A33"));
-        }
-
-        @Override
-        protected void onDraw(Canvas c) {
-            float w = getWidth();
-            float rad = dp(8);
-            if (apercu || gagne) {
-                src.set(0, 0, image.getWidth(), image.getHeight());
-                dst.set(0, 0, w, w);
-                clip.reset();
-                clip.addRoundRect(dst, rad, rad, Path.Direction.CW);
-                c.save();
-                c.clipPath(clip);
-                c.drawBitmap(image, src, dst, p);
-                c.restore();
-                return;
-            }
-            float cell = w / n;
-            float g = dp(2);
-            int bw = image.getWidth() / n;
-            for (int i = 0; i < n * n; i++) {
-                int v = tuiles[i];
-                int r = i / n, col = i % n;
-                dst.set(col * cell + g, r * cell + g, (col + 1) * cell - g, (r + 1) * cell - g);
-                if (v == 0) {
-                    c.drawRoundRect(dst, rad, rad, pVide);
-                } else {
-                    int sr = (v - 1) / n, sc = (v - 1) % n;
-                    src.set(sc * bw, sr * bw, (sc + 1) * bw, (sr + 1) * bw);
-                    clip.reset();
-                    clip.addRoundRect(dst, rad, rad, Path.Direction.CW);
-                    c.save();
-                    c.clipPath(clip);
-                    c.drawBitmap(image, src, dst, p);
-                    c.restore();
-                }
-            }
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            if (e.getAction() == MotionEvent.ACTION_DOWN && !gagne && !apercu) {
-                float cell = getWidth() / (float) n;
-                int c = (int) (e.getX() / cell), r = (int) (e.getY() / cell);
-                if (r >= 0 && r < n && c >= 0 && c < n) jouer(r, c);
-            }
-            return true;
-        }
-    }
-
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(FOND1);
-        getWindow().setNavigationBarColor(FOND2);
+        Ui.init(this);
+        getWindow().setStatusBarColor(Ui.FOND1);
+        getWindow().setNavigationBarColor(Ui.FOND2);
         sp = getSharedPreferences("puzzle", MODE_PRIVATE);
-        image = ImageParDefaut.creer();
-
-        ScrollView sv = new ScrollView(this);
-        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{FOND1, FOND2}));
-        sv.setFillViewport(true);
-        LinearLayout racine = new LinearLayout(this);
-        racine.setOrientation(LinearLayout.VERTICAL);
-        racine.setPadding(dp(20), dp(28), dp(20), dp(24));
-        sv.addView(racine);
-
-        LinearLayout haut = new LinearLayout(this);
-        haut.setOrientation(LinearLayout.HORIZONTAL);
-        haut.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.ic_logo);
-        haut.addView(logo, new LinearLayout.LayoutParams(dp(56), dp(56)));
-        LinearLayout titres = new LinearLayout(this);
-        titres.setOrientation(LinearLayout.VERTICAL);
-        titres.setPadding(dp(14), 0, 0, 0);
-        TextView nomApp = texte("RAIJI PUZZLE", 22, Color.WHITE, true);
-        nomApp.setLetterSpacing(0.08f);
-        titres.addView(nomApp);
-        titres.addView(texte("Reconstitue l'image", 14, GRIS, false));
-        haut.addView(titres);
-        racine.addView(haut);
-
-        tvCoups = texte("0", 20, Color.WHITE, true);
-        tvTemps = texte("00:00", 20, Color.WHITE, true);
-        tvRecord = texte("—", 20, VERT, true);
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-1, -2);
-        ls.topMargin = dp(20);
-        stats.setLayoutParams(ls);
-        String[] noms = {"COUPS", "TEMPS", "RECORD"};
-        TextView[] vals = {tvCoups, tvTemps, tvRecord};
-        for (int i = 0; i < 3; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
-            lp.leftMargin = dp(4);
-            lp.rightMargin = dp(4);
-            stats.addView(stat(noms[i], vals[i]), lp);
+        n = sp.getInt("n", 4);
+        image = null;
+        if (fichierImage().exists()) {
+            image = BitmapFactory.decodeFile(fichierImage().getAbsolutePath());
         }
-        racine.addView(stats);
-
-        LinearLayout carte = new LinearLayout(this);
-        carte.setOrientation(LinearLayout.VERTICAL);
-        carte.setBackground(fond(Color.parseColor("#102B52"), Color.parseColor("#0C2142"), 22));
-        carte.setPadding(dp(12), dp(12), dp(12), dp(12));
-        LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(-1, -2);
-        lc.topMargin = dp(16);
-        carte.setLayoutParams(lc);
-        vue = new PuzzleView(this);
-        int s = getResources().getDisplayMetrics().widthPixels - dp(40) - dp(24);
-        carte.addView(vue, new LinearLayout.LayoutParams(s, s));
-        racine.addView(carte);
-
-        tvMessage = texte("", 15, Color.WHITE, true);
-        tvMessage.setGravity(Gravity.CENTER);
-        tvMessage.setPadding(0, dp(14), 0, 0);
-        racine.addView(tvMessage);
-
-        Button bNouvelle = bouton("Nouvelle partie", true);
-        Button bImage = bouton("Mon image", false);
-        racine.addView(ligne(bNouvelle, bImage));
-        btnTaille = bouton("Grille 3×3", false);
-        Button bApercu = bouton("Aperçu", false);
-        racine.addView(ligne(btnTaille, bApercu));
-
-        TextView pied = texte("Raiji Puzzle · v1.0 · par Raiji", 12, Color.parseColor("#5F7A9C"), false);
-        pied.setGravity(Gravity.CENTER);
-        pied.setPadding(0, dp(22), 0, 0);
-        racine.addView(pied);
-
-        setContentView(sv);
-
-        bNouvelle.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { nouvellePartie(); }
-        });
-        bImage.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.setType("image/*");
-                startActivityForResult(Intent.createChooser(i, "Choisir une image"), 1);
-            }
-        });
-        btnTaille.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                n = (n == 5) ? 3 : n + 1;
-                btnTaille.setText("Grille " + n + "×" + n);
-                nouvellePartie();
-            }
-        });
-        bApercu.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View v, MotionEvent e) {
-                int a = e.getAction();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    apercu = true;
-                    vue.invalidate();
-                    v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start();
-                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    apercu = false;
-                    vue.invalidate();
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                }
-                return true;
-            }
-        });
-
-        nouvellePartie();
+        if (image == null) image = ImageParDefaut.creer();
+        accueil = construireAccueil();
+        jeu = construireJeu();
+        setContentView(accueil);
+        majPuces();
+        majScore();
     }
 }
