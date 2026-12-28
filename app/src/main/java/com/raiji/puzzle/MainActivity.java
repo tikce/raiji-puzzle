@@ -333,8 +333,7 @@ public class MainActivity extends Activity {
         });
         return sv;
     }
-
-    ScrollView construireBibliotheque() {
+        ScrollView construireBibliotheque() {
         ScrollView sv = fondEcran();
         LinearLayout r = colonne();
         sv.addView(r);
@@ -533,133 +532,21 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected            sp.edit().putInt("best" + n, total).apply();
-                    tvRecord.setText(String.valueOf(total));
-                    msg += "\nNouveau record !";
-                }
-                tvMessage.setText(msg);
-            }
-        });
-
-        bRejouer.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { nouvellePartie(); }
-        });
-        bImage.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { choisirImage(); }
-        });
-        bMenu.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { montrerAccueil(); }
-        });
-        bApercu.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View v, MotionEvent e) {
-                int a = e.getAction();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    vue.apercu(true);
-                    v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start();
-                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    vue.apercu(false);
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                }
-                return true;
-            }
-        });
-        return sv;
-    }
-
-    void nouvellePartie() {
-        chrono = false;
-        h.removeCallbacks(tick);
-        tvCoups.setText("0");
-        tvTemps.setText("00:00");
-        tvNiveau.setText("Grille " + n + "×" + n);
-        tvMessage.setText("Fais glisser les pièces pour reconstituer l'image.");
-        int b = sp.getInt("best" + n, 0);
-        tvRecord.setText(b == 0 ? "—" : String.valueOf(b));
-        vue.demarrer(image, n);
-    }
-
-    void montrerJeu() {
-        enJeu = true;
-        setContentView(jeu);
-        nouvellePartie();
-    }
-
-    void montrerAccueil() {
-        enJeu = false;
-        chrono = false;
-        h.removeCallbacks(tick);
-        setContentView(accueil);
-        majPuces();
-        majScore();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (enJeu) montrerAccueil();
-        else super.onBackPressed();
-    }
-
-    void choisirImage() {
-        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-        i.setType("image/*");
-        startActivityForResult(Intent.createChooser(i, "Choisir une image"), 1);
-    }
-
-    File fichierImage() { return new File(getFilesDir(), "image.jpg"); }
-
-    void chargerImage(Uri uri) {
-        try {
-            InputStream in = getContentResolver().openInputStream(uri);
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            BitmapFactory.decodeStream(in, null, o);
-            in.close();
-            int s = 1;
-            while (o.outWidth / s > 1600 || o.outHeight / s > 1600) s *= 2;
-            o = new BitmapFactory.Options();
-            o.inSampleSize = s;
-            in = getContentResolver().openInputStream(uri);
-            Bitmap b = BitmapFactory.decodeStream(in, null, o);
-            in.close();
-            if (b == null) throw new Exception("image illisible");
-            int side = Math.min(b.getWidth(), b.getHeight());
-            Bitmap sq = Bitmap.createBitmap(b, (b.getWidth() - side) / 2, (b.getHeight() - side) / 2, side, side);
-            image = Bitmap.createScaledBitmap(sq, 1024, 1024, true);
-            FileOutputStream f = new FileOutputStream(fichierImage());
-            image.compress(Bitmap.CompressFormat.JPEG, 90, f);
-            f.close();
-            Toast.makeText(this, "Image enregistrée", Toast.LENGTH_SHORT).show();
-            if (enJeu) nouvellePartie();
-        } catch (Exception e) {
-            Toast.makeText(this, "Impossible de charger cette image", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req == 1 && res == RESULT_OK && data != null && data.getData() != null) {
-            chargerImage(data.getData());
-        }
-    }
-
-    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        Ui.init(this);
+        sp = getSharedPreferences("puzzle", MODE_PRIVATE);
+        nuit = sp.getBoolean("nuit", true);
+        musiqueOn = sp.getBoolean("musique", true);
+        Ui.init(this, nuit);
         getWindow().setStatusBarColor(Ui.FOND1);
         getWindow().setNavigationBarColor(Ui.FOND2);
-        sp = getSharedPreferences("puzzle", MODE_PRIVATE);
-        n = sp.getInt("n", 4);
-        image = null;
-        if (fichierImage().exists()) {
-            image = BitmapFactory.decodeFile(fichierImage().getAbsolutePath());
+        if (!nuit && Build.VERSION.SDK_INT >= 23) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         }
-        if (image == null) image = ImageParDefaut.creer();
+        n = sp.getInt("n", 4);
+        choisir(sp.getString("sel", "scene:0"));
         accueil = construireAccueil();
         jeu = construireJeu();
-        setContentView(accueil);
-        majPuces();
-        majScore();
+        montrerAccueil();
     }
 }
