@@ -1,107 +1,225 @@
 package com.raiji.puzzle;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.view.animation.DecelerateInterpolator;
+import java.util.Arrays;
+import java.util.Random;
 
-public class Ui {
-    static Context ctx;
-    static final int FOND1 = Color.parseColor("#0E0630");
-    static final int FOND2 = Color.parseColor("#26116B");
-    static final int CARTE1 = Color.parseColor("#2E1A7A");
-    static final int CARTE2 = Color.parseColor("#1A0B4B");
-    static final int BORD = Color.parseColor("#5A3FC4");
-    static final int OR = Color.parseColor("#FFC83D");
-    static final int OR2 = Color.parseColor("#FF9F1C");
-    static final int VIOLET = Color.parseColor("#9B6CFF");
-    static final int GRIS = Color.parseColor("#B9AEE6");
-    static final int BLANC = Color.WHITE;
-
-    static void init(Context c) { ctx = c; }
-
-    static int dp(int v) {
-        return (int) (v * ctx.getResources().getDisplayMetrics().density);
+public class PuzzleView extends View {
+    public interface Ecouteur {
+        void coup(int total);
+        void victoire(int total);
     }
 
-    static GradientDrawable carte(int c1, int c2, int rayon) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{c1, c2});
-        g.setCornerRadius(dp(rayon));
-        g.setStroke(dp(1), BORD);
-        return g;
+    Ecouteur ecouteur;
+    Bitmap image;
+    int n = 4;
+    int[] tuiles;
+    float[] dx, dy;
+    float anim = 0f;
+    boolean apercu = false, gagne = false;
+    int coups = 0;
+    long t0;
+    Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    Paint pVide = new Paint(Paint.ANTI_ALIAS_FLAG);
+    Paint pBord = new Paint(Paint.ANTI_ALIAS_FLAG);
+    Paint pc = new Paint(Paint.ANTI_ALIAS_FLAG);
+    Rect src = new Rect();
+    RectF dst = new RectF();
+    Path clip = new Path();
+    Random rnd = new Random();
+    float[] cx = new float[70], cy = new float[70], cvx = new float[70], cvy = new float[70], cr = new float[70];
+    int[] cc = new int[70];
+    static final int[] COULEURS = {0xFFFFC83D, 0xFF9B6CFF, 0xFF3DDC97, 0xFFFF5C8A, 0xFF4CC9F0, 0xFFFFFFFF};
+
+    public PuzzleView(Context ctx) {
+        super(ctx);
+        pVide.setColor(0xFF140A3C);
+        pBord.setStyle(Paint.Style.STROKE);
+        pBord.setStrokeWidth(Ui.dp(2));
+        pBord.setColor(0xCCFFC83D);
     }
 
-    static GradientDrawable fondOr(int rayon) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{OR, OR2});
-        g.setCornerRadius(dp(rayon));
-        return g;
+    public void setEcouteur(Ecouteur e) { ecouteur = e; }
+
+    public void apercu(boolean b) {
+        apercu = b;
+        invalidate();
     }
 
-    static GradientDrawable contour(int rayon) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(Color.TRANSPARENT);
-        g.setStroke(dp(2), VIOLET);
-        g.setCornerRadius(dp(rayon));
-        return g;
+    boolean resolu() {
+        for (int i = 0; i < n * n - 1; i++) if (tuiles[i] != i + 1) return false;
+        return tuiles[n * n - 1] == 0;
     }
 
-    static TextView texte(String s, int taille, int couleur, boolean gras) {
-        TextView t = new TextView(ctx);
-        t.setText(s);
-        t.setTextSize(taille);
-        t.setTextColor(couleur);
-        if (gras) t.setTypeface(null, Typeface.BOLD);
-        return t;
-    }
-
-    static void effet(View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
-            public boolean onTouch(View view, MotionEvent e) {
-                int a = e.getAction();
-                if (a == MotionEvent.ACTION_DOWN) {
-                    view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start();
-                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
-                }
-                return false;
+    public void demarrer(Bitmap img, int taille) {
+        image = img;
+        n = taille;
+        tuiles = new int[n * n];
+        dx = new float[n * n];
+        dy = new float[n * n];
+        for (int i = 0; i < n * n - 1; i++) tuiles[i] = i + 1;
+        tuiles[n * n - 1] = 0;
+        int blanc = n * n - 1, prec = -1;
+        do {
+            for (int k = 0; k < n * 60; k++) {
+                int r = blanc / n, c = blanc % n;
+                int[] v = new int[4];
+                int nb = 0;
+                if (r > 0) v[nb++] = blanc - n;
+                if (r < n - 1) v[nb++] = blanc + n;
+                if (c > 0) v[nb++] = blanc - 1;
+                if (c < n - 1) v[nb++] = blanc + 1;
+                int choix;
+                do { choix = v[rnd.nextInt(nb)]; } while (choix == prec && nb > 1);
+                tuiles[blanc] = tuiles[choix];
+                tuiles[choix] = 0;
+                prec = blanc;
+                blanc = choix;
             }
-        });
+        } while (resolu());
+        coups = 0;
+        gagne = false;
+        anim = 0f;
+        invalidate();
     }
 
-    static Button bouton(String s, boolean plein) {
-        Button b = new Button(ctx);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setTypeface(null, Typeface.BOLD);
-        if (plein) {
-            b.setBackground(fondOr(16));
-            b.setTextColor(FOND1);
-        } else {
-            b.setBackground(contour(16));
-            b.setTextColor(OR);
+    void lancerFete() {
+        float w = getWidth();
+        t0 = SystemClock.elapsedRealtime();
+        for (int i = 0; i < cx.length; i++) {
+            cx[i] = rnd.nextFloat() * w;
+            cy[i] = -rnd.nextFloat() * w * 0.4f;
+            cvx[i] = (rnd.nextFloat() - 0.5f) * 120f;
+            cvy[i] = 40f + rnd.nextFloat() * 100f;
+            cr[i] = (rnd.nextFloat() - 0.5f) * 500f;
+            cc[i] = COULEURS[rnd.nextInt(COULEURS.length)];
         }
-        effet(b);
-        return b;
     }
 
-    static LinearLayout ligne(View a, View b) {
-        LinearLayout l = new LinearLayout(ctx);
-        l.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(12);
-        l.setLayoutParams(lp);
-        LinearLayout.LayoutParams x = new LinearLayout.LayoutParams(0, dp(52), 1f);
-        x.rightMargin = dp(6);
-        LinearLayout.LayoutParams y = new LinearLayout.LayoutParams(0, dp(52), 1f);
-        y.leftMargin = dp(6);
-        l.addView(a, x);
-        l.addView(b, y);
-        return l;
+    void jouer(int r, int c) {
+        int b = 0;
+        for (int i = 0; i < n * n; i++) if (tuiles[i] == 0) b = i;
+        int br = b / n, bc = b % n;
+        Arrays.fill(dx, 0f);
+        Arrays.fill(dy, 0f);
+        if (r == br && c != bc) {
+            int step = c > bc ? 1 : -1;
+            for (int col = bc; col != c; col += step) {
+                tuiles[r * n + col] = tuiles[r * n + col + step];
+                dx[r * n + col] = step;
+            }
+            tuiles[r * n + c] = 0;
+        } else if (c == bc && r != br) {
+            int step = r > br ? 1 : -1;
+            for (int row = br; row != r; row += step) {
+                tuiles[row * n + c] = tuiles[(row + step) * n + c];
+                dy[row * n + c] = step;
+            }
+            tuiles[r * n + c] = 0;
+        } else {
+            return;
+        }
+        coups++;
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        ValueAnimator a = ValueAnimator.ofFloat(1f, 0f);
+        a.setDuration(130);
+        a.setInterpolator(new DecelerateInterpolator());
+        a.addUpdateListener(va -> {
+            anim = (Float) va.getAnimatedValue();
+            invalidate();
+        });
+        a.start();
+        if (ecouteur != null) ecouteur.coup(coups);
+        if (resolu()) {
+            gagne = true;
+            lancerFete();
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            if (ecouteur != null) ecouteur.victoire(coups);
+        }
+        invalidate();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        if (e.getAction() == MotionEvent.ACTION_DOWN && !gagne && !apercu && tuiles != null) {
+            float cell = getWidth() / (float) n;
+            int c = (int) (e.getX() / cell), r = (int) (e.getY() / cell);
+            if (r >= 0 && r < n && c >= 0 && c < n) jouer(r, c);
+        }
+        return true;
+    }
+
+    void confetti(Canvas c) {
+        float tt = (SystemClock.elapsedRealtime() - t0) / 1000f;
+        if (tt > 3.2f) return;
+        float d = Ui.dp(1);
+        for (int i = 0; i < cx.length; i++) {
+            float x = cx[i] + cvx[i] * tt * d;
+            float y = cy[i] + (cvy[i] * tt + 60f * tt * tt) * d;
+            pc.setColor(cc[i]);
+            c.save();
+            c.rotate(tt * cr[i], x, y);
+            c.drawRect(x, y, x + Ui.dp(7), y + Ui.dp(11), pc);
+            c.restore();
+        }
+        postInvalidateOnAnimation();
+    }
+
+    @Override
+    protected void onDraw(Canvas c) {
+        if (image == null || tuiles == null) return;
+        float w = getWidth();
+        float rad = Ui.dp(10);
+        if (apercu || gagne) {
+            src.set(0, 0, image.getWidth(), image.getHeight());
+            dst.set(0, 0, w, w);
+            clip.reset();
+            clip.addRoundRect(dst, rad, rad, Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            c.drawBitmap(image, src, dst, p);
+            c.restore();
+            if (gagne) confetti(c);
+            return;
+        }
+        float cell = w / n;
+        float g = Ui.dp(2);
+        int bw = image.getWidth() / n;
+        for (int i = 0; i < n * n; i++) {
+            if (tuiles[i] == 0) {
+                int r = i / n, col = i % n;
+                dst.set(col * cell + g, r * cell + g, (col + 1) * cell - g, (r + 1) * cell - g);
+                c.drawRoundRect(dst, rad, rad, pVide);
+            }
+        }
+        for (int i = 0; i < n * n; i++) {
+            int v = tuiles[i];
+            if (v == 0) continue;
+            int r = i / n, col = i % n;
+            float x = (col + dx[i] * anim) * cell;
+            float y = (r + dy[i] * anim) * cell;
+            dst.set(x + g, y + g, x + cell - g, y + cell - g);
+            int sr = (v - 1) / n, sc = (v - 1) % n;
+            src.set(sc * bw, sr * bw, (sc + 1) * bw, (sr + 1) * bw);
+            clip.reset();
+            clip.addRoundRect(dst, rad, rad, Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            c.drawBitmap(image, src, dst, p);
+            c.restore();
+            if (v == i + 1) c.drawRoundRect(dst, rad, rad, pBord);
+        }
     }
 }
