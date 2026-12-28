@@ -45,7 +45,7 @@ public class PuzzleView extends View {
 
     public PuzzleView(Context ctx) {
         super(ctx);
-        pVide.setColor(0xFF140A3C);
+        pVide.setColor(Ui.CARTE2);
         pBord.setStyle(Paint.Style.STROKE);
         pBord.setStrokeWidth(Ui.dp(2));
         pBord.setColor(0xCCFFC83D);
