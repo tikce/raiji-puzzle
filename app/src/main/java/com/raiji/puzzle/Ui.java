@@ -12,18 +12,38 @@ import android.widget.TextView;
 
 public class Ui {
     static Context ctx;
-    static final int FOND1 = Color.parseColor("#0E0630");
-    static final int FOND2 = Color.parseColor("#26116B");
-    static final int CARTE1 = Color.parseColor("#2E1A7A");
-    static final int CARTE2 = Color.parseColor("#1A0B4B");
-    static final int BORD = Color.parseColor("#5A3FC4");
-    static final int OR = Color.parseColor("#FFC83D");
-    static final int OR2 = Color.parseColor("#FF9F1C");
-    static final int VIOLET = Color.parseColor("#9B6CFF");
-    static final int GRIS = Color.parseColor("#B9AEE6");
-    static final int BLANC = Color.WHITE;
+    static int FOND1, FOND2, CARTE1, CARTE2, BORD, OR, OR2, VIOLET, GRIS, BLANC, TXTOR, TXTBTN;
+    static boolean nuit = true;
 
-    static void init(Context c) { ctx = c; }
+    static int col(String s) { return Color.parseColor(s); }
+
+    static void init(Context c, boolean n) {
+        ctx = c;
+        nuit = n;
+        OR = col("#FFC83D");
+        OR2 = col("#FF9F1C");
+        VIOLET = col("#9B6CFF");
+        TXTBTN = col("#1A0B4B");
+        if (n) {
+            FOND1 = col("#0E0630");
+            FOND2 = col("#26116B");
+            CARTE1 = col("#2E1A7A");
+            CARTE2 = col("#1A0B4B");
+            BORD = col("#5A3FC4");
+            GRIS = col("#B9AEE6");
+            BLANC = Color.WHITE;
+            TXTOR = OR;
+        } else {
+            FOND1 = col("#F6F2FF");
+            FOND2 = col("#DCD2FF");
+            CARTE1 = col("#FFFFFF");
+            CARTE2 = col("#EFE9FF");
+            BORD = col("#C4B5F5");
+            GRIS = col("#5E4F99");
+            BLANC = col("#1A0B4B");
+            TXTOR = col("#B35F00");
+        }
+    }
 
     static int dp(int v) {
         return (int) (v * ctx.getResources().getDisplayMetrics().density);
@@ -81,10 +101,10 @@ public class Ui {
         b.setTypeface(null, Typeface.BOLD);
         if (plein) {
             b.setBackground(fondOr(16));
-            b.setTextColor(FOND1);
+            b.setTextColor(TXTBTN);
         } else {
             b.setBackground(contour(16));
-            b.setTextColor(OR);
+            b.setTextColor(TXTOR);
         }
         effet(b);
         return b;
